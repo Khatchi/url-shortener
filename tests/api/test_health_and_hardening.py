@@ -33,6 +33,7 @@ def test_health_endpoint_returns_ok_and_request_id():
         _env_file=None,
         database_url="postgresql+asyncpg://test",
         base_url="http://localhost:8000",
+        redis_url=None,
     )
     app = create_app(settings)
 
@@ -48,6 +49,7 @@ def test_ready_returns_200_when_db_ok_and_redis_disabled():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
     )
     app = create_app(settings)
 
@@ -67,6 +69,7 @@ def test_ready_returns_200_degraded_when_redis_down():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
     )
     app = create_app(settings)
     redis = AsyncMock()
@@ -88,6 +91,7 @@ def test_ready_returns_503_when_database_down():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
     )
     app = create_app(settings)
 
@@ -107,6 +111,7 @@ def test_rate_limit_enforced_on_create_endpoint():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
         rate_limit_enabled=True,
         rate_limit_create_per_minute=2,
     )
@@ -146,6 +151,7 @@ def test_rate_limit_enforced_on_redirect_endpoint():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
         rate_limit_enabled=True,
         rate_limit_redirect_per_minute=1,
     )
@@ -172,6 +178,7 @@ def test_docs_disabled_by_default_in_production():
     settings = Settings(
         _env_file=None,
         database_url="postgresql+asyncpg://test",
+        redis_url=None,
         environment="production",
     )
     app = create_app(settings)

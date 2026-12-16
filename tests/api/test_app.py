@@ -15,6 +15,7 @@ def test_create_app_starts_successfully():
         _env_file=None,
         database_url="postgresql+asyncpg://test",
         base_url="http://localhost:8000",
+        redis_url=None,
     )
 
     app = create_app(settings)
@@ -30,6 +31,7 @@ def test_create_app_uses_injected_settings_base_url():
         _env_file=None,
         database_url="postgresql+asyncpg://test",
         base_url="https://custom.short.test/",
+        redis_url=None,
     )
 
     app = create_app(settings)

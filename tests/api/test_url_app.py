@@ -32,6 +32,7 @@ async def _real_app_client() -> AsyncIterator[tuple[httpx.AsyncClient, URLReposi
         _env_file=None,
         database_url=settings.test_database_url,
         base_url="http://localhost:8000",
+        redis_url=None,
     )
 
     engine = create_engine(test_settings)

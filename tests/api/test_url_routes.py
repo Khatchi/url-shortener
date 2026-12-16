@@ -2,16 +2,18 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.v1.urls import (
-    get_settings,
-    get_url_service,
-    redirect_router,
-    router,
-)
+from app.api.dependencies import get_settings, get_url_service
+from app.api.v1.urls import redirect_router, router
 from app.core.config import Settings
+from app.core.exceptions import (
+    InvalidExpirationError,
+    InvalidURLError,
+    ShortCodeGenerationError,
+)
 from app.models.url import URL
 
 
@@ -22,6 +24,7 @@ def create_test_app(service: Mock) -> FastAPI:
     app.include_router(redirect_router)
 
     settings = Settings(
+        _env_file=None,
         database_url="postgresql+asyncpg://test",
         base_url="https://short.example.com",
     )
@@ -65,7 +68,6 @@ def test_create_url_returns_created_url():
     )
 
 
-# tests GET get_url
 def test_redirects_to_original_url():
     service = Mock()
 
@@ -100,16 +102,31 @@ def test_redirect_returns_404_when_short_code_not_found():
     client = TestClient(app)
 
     response = client.get(
-        "/missing",
+        "/aB3xY9",
         follow_redirects=False,
     )
 
     assert response.status_code == 404
 
-    service.get_url.assert_awaited_once_with("missing")
+    service.get_url.assert_awaited_once_with("aB3xY9")
 
 
-# Test url creation - Validations
+@pytest.mark.parametrize("invalid_code", ["favicon.ico", "missing", "abc", "ab-123"])
+def test_redirect_rejects_invalid_short_code_without_querying_service(
+    invalid_code: str,
+):
+    service = Mock()
+    service.get_url = AsyncMock()
+
+    app = create_test_app(service)
+    client = TestClient(app)
+
+    response = client.get(f"/{invalid_code}", follow_redirects=False)
+
+    assert response.status_code == 404
+    service.get_url.assert_not_awaited()
+
+
 def test_create_url_rejects_invalid_url():
     service = Mock()
 
@@ -140,7 +157,6 @@ def test_create_url_rejects_missing_url():
     service.create_url.assert_not_called()
 
 
-# API Test for expiration
 def test_create_url_accepts_expiration_date():
     service = Mock()
 
@@ -178,7 +194,7 @@ def test_create_url_returns_422_when_expiration_is_in_the_past():
     service = Mock()
 
     service.create_url = AsyncMock(
-        side_effect=ValueError("Expiration date must be in the future")
+        side_effect=InvalidExpirationError("Expiration date must be in the future")
     )
 
     app = create_test_app(service)
@@ -193,3 +209,39 @@ def test_create_url_returns_422_when_expiration_is_in_the_past():
     )
 
     assert response.status_code == 422
+
+
+def test_create_url_returns_422_when_url_fails_security_validation():
+    service = Mock()
+    service.create_url = AsyncMock(
+        side_effect=InvalidURLError("Target URL resolves to a private IP address")
+    )
+
+    app = create_test_app(service)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/urls",
+        json={"original_url": "http://127.0.0.1/admin"},
+    )
+
+    assert response.status_code == 422
+    assert "private" in response.json()["detail"]
+
+
+def test_create_url_returns_503_when_short_code_generation_exhausted():
+    service = Mock()
+    service.create_url = AsyncMock(
+        side_effect=ShortCodeGenerationError("Failed to generate a unique short code")
+    )
+
+    app = create_test_app(service)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/urls",
+        json={"original_url": "https://example.com/path"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "1"

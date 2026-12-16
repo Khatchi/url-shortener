@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -11,7 +13,7 @@ from app.db.base import Base
 
 
 @pytest_asyncio.fixture
-async def test_engine() -> AsyncEngine:
+async def test_engine() -> AsyncIterator[AsyncEngine]:
     settings = Settings()
 
     if settings.test_database_url is None:

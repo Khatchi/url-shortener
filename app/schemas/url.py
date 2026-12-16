@@ -20,3 +20,4 @@ class CreateURLResponse(BaseModel):
     original_url: HttpUrl
     short_code: str
     short_url: str
+    expires_at: datetime | None = None

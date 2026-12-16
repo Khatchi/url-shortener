@@ -43,6 +43,19 @@ def test_create_url_response_contains_expected_fields():
     assert str(response.original_url) == "https://example.com/path"
     assert response.short_code == "aB3xY9"
     assert response.short_url == "http://localhost:8000/aB3xY9"
+    assert response.expires_at is None
+
+
+def test_create_url_response_includes_expires_at():
+    expires_at = datetime.now(UTC) + timedelta(days=7)
+    response = CreateURLResponse(
+        original_url="https://example.com/path",
+        short_code="aB3xY9",
+        short_url="http://localhost:8000/aB3xY9",
+        expires_at=expires_at,
+    )
+
+    assert response.expires_at == expires_at
 
 
 def test_create_url_request_defaults_expires_at_to_none():

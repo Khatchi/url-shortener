@@ -1,5 +1,9 @@
 # URL Shortener API
 
+[![CI](https://github.com/Khatchi/url-shortener/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Khatchi/url-shortener/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+
 A production-ready URL shortening service built with **FastAPI, SQLAlchemy (Async), PostgreSQL, and Redis**. It provides idempotent URL creation, SSRF-safe URL validation, fast cached redirects, optional link expiration, rate limiting, structured JSON logging, and containerized deployment.
 
 ## Features
@@ -39,6 +43,8 @@ url-shortener/
 │   │   ├── middleware.py      # X-Request-ID & structured HTTP access logs
 │   │   └── v1/
 │   │       └── urls.py        # POST /api/v1/urls and GET /{short_code}
+│   ├── cli/
+│   │   └── cleanup.py         # Batched expired-URL cleanup CLI
 │   ├── core/
 │   │   ├── cache.py           # Redis redirect cache with fallback
 │   │   ├── config.py          # Validated Pydantic environment settings
@@ -66,6 +72,7 @@ url-shortener/
 ├── .dockerignore
 ├── docker-compose.yml         # App + PostgreSQL + Redis + migrations
 ├── Makefile                   # Common dev, test, migration & Docker commands
+├── LICENSE                    # MIT License
 ├── alembic.ini
 ├── .env.example
 ├── pyproject.toml
@@ -279,6 +286,26 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main` and pull re
 - **Security Scan:** `ruff check --select S app` and `pip-audit`
 - **Docker Build:** verifies the multi-stage production image builds cleanly
 
+### Expired-URL Cleanup CLI
+
+Expired links are hidden immediately on redirect and replaced on resubmission, and can be purged in batches from PostgreSQL without locking the table:
+
+```bash
+# Preview how many expired links would be deleted
+uv run python -m app.cli.cleanup --dry-run
+
+# Delete expired links in batches (default --batch-size is 1000)
+uv run python -m app.cli.cleanup --batch-size 1000
+```
+
+The command is idempotent and safe to run on a schedule. Example `cron` entry (runs hourly):
+
+```cron
+0 * * * * cd /path/to/url-shortener && uv run python -m app.cli.cleanup --batch-size 1000 >> /var/log/url-shortener-cleanup.log 2>&1
+```
+
+In Docker / Kubernetes, run the same image with command `python -m app.cli.cleanup --batch-size 1000` as a scheduled CronJob.
+
 ## Architecture
 
 The application follows a layered architecture with strict dependency boundaries:
@@ -297,4 +324,4 @@ Authentication, click analytics, custom aliases, and administrative endpoints ar
 
 ## License
 
-Add a license before distributing this project.
+Licensed under the [MIT License](LICENSE).

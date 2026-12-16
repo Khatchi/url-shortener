@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +13,30 @@ from app.models.url import URL
 from app.repositories.url import URLRepository
 
 _MAX_CREATE_ATTEMPTS = 5
+_ORIGINAL_URL_CONSTRAINT = "uq_urls_original_url"
+
+
+@dataclass(frozen=True)
+class CreateURLResult:
+    url: URL
+    created: bool
+
+
+def _is_active(url: URL, now: datetime) -> bool:
+    return url.expires_at is None or url.expires_at > now
+
+
+def _is_original_url_conflict(exc: IntegrityError) -> bool:
+    orig = exc.orig
+    if orig is None:
+        return False
+    cause = getattr(orig, "__cause__", None)
+    constraint = getattr(orig, "constraint_name", None) or getattr(
+        cause, "constraint_name", None
+    )
+    if constraint == _ORIGINAL_URL_CONSTRAINT:
+        return True
+    return _ORIGINAL_URL_CONSTRAINT in str(orig)
 
 
 class URLService:
@@ -25,15 +50,22 @@ class URLService:
 
     async def create_url(
         self, original_url: str, expires_at: datetime | None = None
-    ) -> URL:
+    ) -> CreateURLResult:
+        now = datetime.now(UTC)
         if expires_at is not None:
             if expires_at.tzinfo is None:
                 raise InvalidExpirationError("Expiration date must be timezone-aware")
-            if expires_at <= datetime.now(UTC):
+            if expires_at <= now:
                 raise InvalidExpirationError("Expiration date must be in the future")
 
         if self._url_validator is not None:
             await self._url_validator.validate(original_url)
+
+        existing = await self._repository.get_by_original_url(original_url)
+        if existing is not None:
+            if _is_active(existing, now):
+                return CreateURLResult(url=existing, created=False)
+            await self._repository.delete_expired_by_original_url(original_url, now)
 
         for _ in range(_MAX_CREATE_ATTEMPTS):
             url = URL(
@@ -43,10 +75,23 @@ class URLService:
             )
 
             try:
-                return await self._repository.create(url)
+                created_url = await self._repository.create(url)
+                return CreateURLResult(url=created_url, created=True)
             except IntegrityError as exc:
                 if getattr(exc.orig, "pgcode", None) != "23505":
                     raise
+
+                if _is_original_url_conflict(exc):
+                    current_now = datetime.now(UTC)
+                    concurrent = await self._repository.get_by_original_url(
+                        original_url
+                    )
+                    if concurrent is not None:
+                        if _is_active(concurrent, current_now):
+                            return CreateURLResult(url=concurrent, created=False)
+                        await self._repository.delete_expired_by_original_url(
+                            original_url, current_now
+                        )
 
         raise ShortCodeGenerationError("Failed to generate a unique short code")
 
@@ -56,7 +101,7 @@ class URLService:
         if url is None:
             return None
 
-        if url.expires_at is not None and url.expires_at <= datetime.now(UTC):
+        if not _is_active(url, datetime.now(UTC)):
             return None
 
         return url

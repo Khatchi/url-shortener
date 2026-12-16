@@ -97,8 +97,22 @@ DNS_TIMEOUT_SECONDS=2.0
 | `DATABASE_URL` | PostgreSQL connection URL used by the application. Required. |
 | `TEST_DATABASE_URL` | PostgreSQL connection URL used for integration testing. Optional. |
 | `BASE_URL` | Base URL used when constructing shortened URLs. Defaults to `http://localhost:8000`. |
+| `ENVIRONMENT` | Runtime environment (`development`, `staging`, `production`). Defaults to `development`. |
+| `LOG_LEVEL` | Structured JSON log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`). Defaults to `INFO`. |
+| `ENABLE_DOCS` | Enable/disable `/docs`, `/redoc`, and `/openapi.json`. Defaults to `true` outside `production`, `false` in `production`. |
+| `CORS_ORIGINS` | JSON list of allowed CORS origins. Defaults to `[]`. |
 | `ALLOW_PRIVATE_URLS` | Allow shortening private, loopback, link-local, or reserved IP targets (for local dev only). Defaults to `false`. |
 | `DNS_TIMEOUT_SECONDS` | Timeout in seconds for DNS resolution when validating target hostnames. Defaults to `2.0`. |
+| `DB_POOL_SIZE` | SQLAlchemy connection pool size. Defaults to `10`. |
+| `DB_MAX_OVERFLOW` | Maximum overflow connections above pool size. Defaults to `20`. |
+| `DB_POOL_RECYCLE` | Connection recycle interval in seconds. Defaults to `1800`. |
+| `DB_COMMAND_TIMEOUT` | PostgreSQL `asyncpg` statement timeout in seconds. Defaults to `10.0`. |
+| `REDIS_URL` | Optional Redis URL (e.g. `redis://localhost:6379/0`) for redirect caching and distributed rate limiting. Falls back gracefully if unset or unreachable. |
+| `REDIS_SOCKET_TIMEOUT` | Redis socket/connect timeout in seconds. Defaults to `1.0`. |
+| `CACHE_TTL_SECONDS` | Default redirect cache TTL in seconds (automatically capped to remaining URL expiration). Defaults to `300`. |
+| `RATE_LIMIT_ENABLED` | Enable/disable API rate limiting. Defaults to `true`. |
+| `RATE_LIMIT_CREATE_PER_MINUTE` | Max `POST /api/v1/urls` requests per IP per minute. Defaults to `30`. |
+| `RATE_LIMIT_REDIRECT_PER_MINUTE` | Max `GET /{short_code}` requests per IP per minute. Defaults to `300`. |
 
 The application loads settings from `.env` using Pydantic Settings.
 
@@ -181,6 +195,11 @@ Redirects the client to the original URL associated with the supplied short code
 |---|---|
 | `307 Temporary Redirect` | Successfully redirects to the original URL. |
 | `404 Not Found` | Short code does not exist or has expired. |
+
+### Health & Readiness
+
+- `GET /health` — Liveness probe returning `200 {"status": "ok"}`.
+- `GET /ready` — Readiness probe checking PostgreSQL (`SELECT 1`) and Redis (`PING`). Returns `200` with `"status": "ok"` (or `"degraded"` if Redis is unreachable, since redirects gracefully fall back to PostgreSQL) and `503` if PostgreSQL is unavailable.
 
 ## URL Expiration
 

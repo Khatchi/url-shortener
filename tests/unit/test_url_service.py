@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.core.cache import CachedURL, URLCache
 from app.core.exceptions import (
     InvalidExpirationError,
     InvalidURLError,
@@ -362,3 +363,61 @@ async def test_create_url_rejects_naive_expiration():
         )
 
     repository.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_url_returns_from_cache_without_hitting_repository():
+    repository = _make_repository()
+    repository.get_by_short_code = AsyncMock()
+    cache = Mock(spec=URLCache)
+    cache.get = AsyncMock(
+        return_value=CachedURL(
+            original_url="https://example.com/cached",
+            expires_at=None,
+        )
+    )
+
+    service = URLService(repository, cache=cache)
+
+    result = await service.get_url("aB3xY9")
+
+    assert result is not None
+    assert result.original_url == "https://example.com/cached"
+    repository.get_by_short_code.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_url_populates_cache_on_miss():
+    url = URL(
+        id=uuid.uuid4(),
+        original_url="https://example.com/db",
+        short_code="aB3xY9",
+    )
+    repository = _make_repository()
+    repository.get_by_short_code = AsyncMock(return_value=url)
+    cache = Mock(spec=URLCache)
+    cache.get = AsyncMock(return_value=None)
+    cache.set = AsyncMock()
+
+    service = URLService(repository, cache=cache)
+
+    result = await service.get_url("aB3xY9")
+
+    assert result is url
+    cache.set.assert_awaited_once_with("aB3xY9", "https://example.com/db", None)
+
+
+@pytest.mark.asyncio
+async def test_create_url_warms_cache():
+    repository = _make_repository()
+    cache = Mock(spec=URLCache)
+    cache.set = AsyncMock()
+
+    service = URLService(repository, cache=cache)
+
+    result = await service.create_url("https://example.com/warm")
+
+    assert result.created is True
+    cache.set.assert_awaited_once_with(
+        result.url.short_code, "https://example.com/warm", None
+    )

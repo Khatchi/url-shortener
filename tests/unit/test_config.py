@@ -69,3 +69,35 @@ def test_allow_private_urls_can_be_enabled(monkeypatch):
     settings = Settings(_env_file=None)
 
     assert settings.allow_private_urls is True
+
+
+def test_invalid_base_url_raises_validation_error():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            database_url="postgresql+asyncpg://postgres:postgres@localhost:5432/db",
+            base_url="ftp://not-http.example.com",
+        )
+
+
+def test_docs_enabled_defaults_based_on_environment():
+    dev = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://postgres:postgres@localhost:5432/db",
+        environment="development",
+    )
+    prod = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://postgres:postgres@localhost:5432/db",
+        environment="production",
+    )
+    prod_override = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://postgres:postgres@localhost:5432/db",
+        environment="production",
+        enable_docs=True,
+    )
+
+    assert dev.docs_enabled is True
+    assert prod.docs_enabled is False
+    assert prod_override.docs_enabled is True

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.url import URL
@@ -44,6 +44,36 @@ class URLRepository:
                         URL.expires_at <= now,
                     )
                 ),
+            )
+            await session.commit()
+            return result.rowcount or 0
+
+    async def count_expired(self, now: datetime) -> int:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(func.count())
+                .select_from(URL)
+                .where(
+                    URL.expires_at.is_not(None),
+                    URL.expires_at <= now,
+                )
+            )
+            return int(result.scalar_one())
+
+    async def delete_expired_batch(self, now: datetime, batch_size: int) -> int:
+        async with self._session_factory() as session:
+            batch_ids = (
+                select(URL.id)
+                .where(
+                    URL.expires_at.is_not(None),
+                    URL.expires_at <= now,
+                )
+                .limit(batch_size)
+                .scalar_subquery()
+            )
+            result = cast(
+                CursorResult[Any],
+                await session.execute(delete(URL).where(URL.id.in_(batch_ids))),
             )
             await session.commit()
             return result.rowcount or 0

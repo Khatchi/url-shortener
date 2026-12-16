@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.cli.cleanup import cleanup_expired_urls
 from app.models.url import URL
 from app.repositories.url import URLRepository
 
@@ -243,3 +244,62 @@ async def test_delete_expired_removes_all_expired_rows(
     assert deleted == 1
     assert await repository.get_by_short_code("old001") is None
     assert await repository.get_by_short_code("kep001") is not None
+
+
+@pytest.mark.asyncio
+async def test_cleanup_cli_dry_run_and_batched_deletion_preserves_active_links(
+    session_factory: async_sessionmaker[AsyncSession],
+):
+    repository = URLRepository(session_factory)
+    now = datetime.now(UTC)
+
+    for idx in range(5):
+        await repository.create(
+            URL(
+                id=uuid.uuid4(),
+                original_url=f"https://example.com/expired-{idx}",
+                short_code=f"exp00{idx}",
+                expires_at=now - timedelta(minutes=idx + 1),
+            )
+        )
+
+    await repository.create(
+        URL(
+            id=uuid.uuid4(),
+            original_url="https://example.com/future",
+            short_code="fut001",
+            expires_at=now + timedelta(hours=1),
+        )
+    )
+    await repository.create(
+        URL(
+            id=uuid.uuid4(),
+            original_url="https://example.com/permanent",
+            short_code="prm001",
+            expires_at=None,
+        )
+    )
+
+    # Dry run counts 5 expired rows without deleting any.
+    would_delete = await cleanup_expired_urls(
+        repository, dry_run=True, batch_size=2, now=now
+    )
+    assert would_delete == 5
+    assert await repository.count_expired(now) == 5
+
+    # Batched deletion removes all 5 expired rows in batches of 2.
+    deleted = await cleanup_expired_urls(
+        repository, dry_run=False, batch_size=2, now=now
+    )
+    assert deleted == 5
+    assert await repository.count_expired(now) == 0
+
+    # Active and non-expiring links are untouched.
+    assert await repository.get_by_short_code("fut001") is not None
+    assert await repository.get_by_short_code("prm001") is not None
+
+    # Safe to run repeatedly (idempotent).
+    second_run = await cleanup_expired_urls(
+        repository, dry_run=False, batch_size=2, now=now
+    )
+    assert second_run == 0

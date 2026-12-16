@@ -8,7 +8,7 @@ from app.db.session import create_engine, create_session_factory
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or Settings()
+    settings = settings or Settings()  # type: ignore[call-arg]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -22,6 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
+    app.state.settings = settings
 
     app.include_router(router, prefix="/api/v1")
     app.include_router(redirect_router)

@@ -4,14 +4,13 @@ A URL shortening service built with **FastAPI, SQLAlchemy, and PostgreSQL**. It 
 
 ## Features
 
-- Create short URLs from valid HTTP and HTTPS URLs.
-- Generate unique six-character Base62 short codes.
-- Redirect users to their original URLs.
-- Support optional URL expiration.
-- Reject expiration dates that are in the past.
-- Return `404 Not Found` for expired or nonexistent short URLs.
-- Asynchronous database operations.
-- Automated testing and database migrations.
+- Create short URLs from valid HTTP and HTTPS URLs with idempotent deduplication (`201 Created` for new links, `200 OK` for existing active links).
+- Generate cryptographically random six-character Base62 short codes with reserved-path protection.
+- SSRF / phishing protection blocking private, loopback, link-local, metadata, and reserved IPv4/IPv6 ranges (including DNS resolution checks), embedded credentials, and self-redirect loops.
+- Optional timezone-aware URL expiration with `404 Not Found` for expired or nonexistent links.
+- Redis-backed redirect caching and per-IP rate limiting with graceful fallback if Redis is unavailable.
+- Structured JSON logging with `X-Request-ID` propagation, plus `/health` and `/ready` probes.
+- Multi-stage non-root Docker build, Docker Compose stack (app + PostgreSQL + Redis), and GitHub Actions CI.
 
 ## Tech Stack
 
@@ -20,11 +19,13 @@ A URL shortening service built with **FastAPI, SQLAlchemy, and PostgreSQL**. It 
 | Language | Python 3.12+ |
 | API Framework | FastAPI |
 | Database | PostgreSQL |
+| Cache & Rate Limiting | Redis (with graceful fallback) |
 | ORM | SQLAlchemy (Async) |
 | Database Driver | asyncpg |
 | Migrations | Alembic |
 | Validation | Pydantic |
-| Testing | pytest |
+| Testing & Coverage | pytest + pytest-cov |
+| Type Checking | Pyright |
 | Linting & Formatting | Ruff |
 | Package Management | uv |
 
@@ -34,11 +35,19 @@ A URL shortening service built with **FastAPI, SQLAlchemy, and PostgreSQL**. It 
 url-shortener/
 ├── app/
 │   ├── api/
+│   │   ├── dependencies.py
+│   │   ├── health.py
+│   │   ├── middleware.py
 │   │   └── v1/
 │   │       └── urls.py
 │   ├── core/
+│   │   ├── cache.py
 │   │   ├── config.py
-│   │   └── short_code.py
+│   │   ├── exceptions.py
+│   │   ├── logging.py
+│   │   ├── rate_limit.py
+│   │   ├── short_code.py
+│   │   └── url_validator.py
 │   ├── db/
 │   │   ├── base.py
 │   │   └── session.py
@@ -53,6 +62,9 @@ url-shortener/
 │   └── main.py
 ├── alembic/
 ├── tests/
+├── .github/workflows/ci.yml
+├── Dockerfile
+├── docker-compose.yml
 ├── alembic.ini
 ├── pyproject.toml
 ├── uv.lock
@@ -212,24 +224,22 @@ URLs can be created with or without an expiration date.
 
 Expiration timestamps should use timezone-aware ISO 8601 formats.
 
-## Testing
+## Testing & Quality Checks
 
-Run the complete test suite:
+Run the complete test suite with coverage (minimum 85% enforced):
 
 ```bash
-uv run pytest -v
+uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 ```
 
-Run linting:
+Run linting, formatting, type checking, and security scans:
 
 ```bash
 uv run ruff check .
-```
-
-Check formatting:
-
-```bash
 uv run ruff format --check .
+uv run pyright app
+uv run ruff check --select S app
+uv run pip-audit
 ```
 
 Verify database migration consistency:
@@ -237,6 +247,45 @@ Verify database migration consistency:
 ```bash
 uv run alembic check
 ```
+
+## Deployment
+
+### Docker Compose (App + PostgreSQL + Redis)
+
+Start the full stack (automatically runs `alembic upgrade head` before starting the API):
+
+```bash
+docker compose up --build
+```
+
+Verify health and readiness:
+
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/ready
+```
+
+### Standalone Production Docker Build
+
+The multi-stage `Dockerfile` installs locked production dependencies via `uv` and runs as a non-root user (`appuser`) with a built-in `/health` `HEALTHCHECK`:
+
+```bash
+docker build -t url-shortener:latest .
+docker run -p 8000:8000 \
+  -e DATABASE_URL="postgresql+asyncpg://user:pass@host:5432/url_shortener" \
+  -e REDIS_URL="redis://host:6379/0" \
+  -e BASE_URL="https://sho.rt" \
+  -e ENVIRONMENT="production" \
+  url-shortener:latest
+```
+
+### CI Pipeline
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main` and pull requests:
+- **Lint & Type Check:** `ruff check`, `ruff format --check`, `pyright app`
+- **Tests & Coverage:** PostgreSQL + Redis service containers, `alembic upgrade head`, `alembic check`, `pytest --cov=app --cov-fail-under=85`
+- **Security Scan:** `ruff check --select S app` and `pip-audit`
+- **Docker Build:** verifies the multi-stage production image builds cleanly
 
 ## Database Migrations
 
@@ -272,9 +321,9 @@ This separation promotes maintainability, testability, and clear responsibility 
 
 ## Current Scope
 
-The current implementation covers URL creation, redirection, and expiration management.
+The current implementation covers idempotent URL creation, SSRF-safe URL validation, redirection with Redis caching and graceful fallback, expiration management, per-IP rate limiting, structured logging, health/readiness probes, containerization, and CI.
 
-Authentication, click analytics, custom aliases, rate limiting, and administrative functionality are not currently implemented.
+Authentication, click analytics, custom aliases, and administrative functionality are not currently implemented.
 
 ## License
 

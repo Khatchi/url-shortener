@@ -52,3 +52,11 @@ def test_url_model_expires_at_is_nullable():
     mapper = inspect(URL)
 
     assert mapper.columns.expires_at.nullable is True
+
+
+def test_url_model_has_original_url_unique_constraint_and_expires_at_index():
+    constraint_names = {c.name for c in URL.__table__.constraints}
+    index_names = {idx.name for idx in URL.__table__.indexes}
+
+    assert "uq_urls_original_url" in constraint_names
+    assert "ix_urls_expires_at" in index_names

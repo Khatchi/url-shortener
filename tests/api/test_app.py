@@ -7,6 +7,7 @@ from app.api.dependencies import get_url_service
 from app.core.config import Settings
 from app.main import create_app
 from app.models.url import URL
+from app.services.url import CreateURLResult
 
 
 def test_create_app_starts_successfully():
@@ -34,10 +35,13 @@ def test_create_app_uses_injected_settings_base_url():
     app = create_app(settings)
     service = Mock()
     service.create_url = AsyncMock(
-        return_value=URL(
-            id=uuid4(),
-            original_url="https://example.com/path",
-            short_code="aB3xY9",
+        return_value=CreateURLResult(
+            url=URL(
+                id=uuid4(),
+                original_url="https://example.com/path",
+                short_code="aB3xY9",
+            ),
+            created=True,
         )
     )
     app.dependency_overrides[get_url_service] = lambda: service

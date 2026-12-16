@@ -43,7 +43,8 @@ class RateLimiter:
         return self._check_memory(key, limit)
 
     async def _check_redis(self, key: str, limit: int) -> RateLimitResult | None:
-        assert self._redis is not None
+        if self._redis is None:
+            return None
         redis_key = f"{_KEY_PREFIX}{key}"
 
         try:

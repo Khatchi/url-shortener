@@ -2,7 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import HttpUrl
 
-from app.api.dependencies import get_settings, get_url_service
+from app.api.dependencies import (
+    enforce_create_rate_limit,
+    enforce_redirect_rate_limit,
+    get_settings,
+    get_url_service,
+)
 from app.core.config import Settings
 from app.core.exceptions import (
     InvalidExpirationError,
@@ -21,6 +26,7 @@ redirect_router = APIRouter()
     "/urls",
     response_model=CreateURLResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_create_rate_limit)],
     responses={
         200: {
             "model": CreateURLResponse,
@@ -68,7 +74,10 @@ async def create_url(
     )
 
 
-@redirect_router.get("/{short_code}")
+@redirect_router.get(
+    "/{short_code}",
+    dependencies=[Depends(enforce_redirect_rate_limit)],
+)
 async def redirect_to_url(
     short_code: str,
     service: URLService = Depends(get_url_service),

@@ -40,4 +40,5 @@ markers = [
 ]
 
 [tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DTZ", "SIM"]
 ignore = ["B008"]

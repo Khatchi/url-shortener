@@ -37,7 +37,7 @@ async def _default_resolve_host(hostname: str, timeout: float) -> list[str]:
 
 
 class URLValidator:
-    """Validates target URLs against redirect loops, credential phishing, and SSRF/private IPs.
+    """Validates target URLs against redirect loops, phishing, and private IPs.
 
     Note on DNS rebinding:
         If this service ever performs server-side HTTP fetches (e.g., link previews),
@@ -62,11 +62,12 @@ class URLValidator:
 
     @staticmethod
     def validate_ip(ip_str: str) -> None:
-        """Raise InvalidURLError if ``ip_str`` is a non-global (private/loopback/reserved) IP."""
+        """Raise InvalidURLError if ``ip_str`` is a non-global IP address."""
         try:
             if _is_disallowed_ip(ip_str):
                 raise InvalidURLError(
-                    "Target URL resolves to a private, loopback, link-local, or reserved IP address"
+                    "Target URL resolves to a private, loopback, link-local, "
+                    "or reserved IP address"
                 )
         except ValueError as exc:
             raise InvalidURLError("Target URL contains an invalid IP address") from exc

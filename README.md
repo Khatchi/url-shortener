@@ -51,7 +51,7 @@ url-shortener/
 │   ├── services/
 │   │   └── url.py
 │   └── main.py
-├── migrations/
+├── alembic/
 ├── tests/
 ├── alembic.ini
 ├── pyproject.toml
@@ -88,13 +88,17 @@ Create a `.env` file in the project root:
 DATABASE_URL=postgresql+asyncpg://username:password@localhost:5432/url_shortener
 TEST_DATABASE_URL=postgresql+asyncpg://username:password@localhost:5432/url_shortener_test
 BASE_URL=http://localhost:8000
+ALLOW_PRIVATE_URLS=false
+DNS_TIMEOUT_SECONDS=2.0
 ```
 
 | Variable | Description |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URL used by the application. Required. |
-| `TEST_DATABASE_URL` | PostgreSQL connection URL used for testing. Optional. |
+| `TEST_DATABASE_URL` | PostgreSQL connection URL used for integration testing. Optional. |
 | `BASE_URL` | Base URL used when constructing shortened URLs. Defaults to `http://localhost:8000`. |
+| `ALLOW_PRIVATE_URLS` | Allow shortening private, loopback, link-local, or reserved IP targets (for local dev only). Defaults to `false`. |
+| `DNS_TIMEOUT_SECONDS` | Timeout in seconds for DNS resolution when validating target hostnames. Defaults to `2.0`. |
 
 The application loads settings from `.env` using Pydantic Settings.
 
@@ -146,21 +150,26 @@ Expiration is optional:
 }
 ```
 
-**Response: `201 Created`**
+**Response: `201 Created` (new short URL) or `200 OK` (existing active short URL)**
+
+If the same `original_url` is submitted again while an active, unexpired short URL already exists, the existing short URL is returned idempotently with status `200 OK` and the same response schema. If the previous link has expired, a new short URL is created with status `201 Created`.
 
 ```json
 {
   "original_url": "https://example.com/",
   "short_code": "aB123x",
-  "short_url": "http://localhost:8000/aB123x"
+  "short_url": "http://localhost:8000/aB123x",
+  "expires_at": null
 }
 ```
 
-**Validation:**
+**Validation & Security:**
 
 - Only valid HTTP and HTTPS URLs are accepted.
-- Expiration timestamps must be timezone-aware.
-- Expiration dates must be in the future.
+- URLs with embedded credentials (`user:pass@host`) are rejected.
+- Self-referential URLs pointing to `BASE_URL` are rejected (prevents redirect loops).
+- When `ALLOW_PRIVATE_URLS=false` (default), loopback, private, link-local, metadata, and reserved IPv4/IPv6 addresses — as well as hostnames resolving to them or failing DNS resolution — are rejected with `422 Unprocessable Entity`.
+- Expiration timestamps must be timezone-aware and in the future.
 
 ### Redirect to Original URL
 
